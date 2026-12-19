@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Autonomy in Deep Space — Solving Telemetry Latency</title>
+<style>
+:root{--void:#02040a;--panel:#070d18;--panel2:#0a1322;--line:#1d3552;--line2:#2c4d73;--cyan:#67e8f9;--cyan2:#22d3ee;--amber:#fbbf24;--amber2:#f59e0b;--text:#e2e8f0;--muted:#8aa0b8;--good:#34d399;--bad:#fb7185;--mono:ui-monospace,'SF Mono',Menlo,Consolas,monospace}
+*{box-sizing:border-box}html{background:var(--void)}
+body{margin:0;color:var(--text);font-family:Inter,system-ui,-apple-system,'Segoe UI',sans-serif;min-height:100vh;background:
+ radial-gradient(1px 1px at 12% 22%,#fff9,transparent 60%),radial-gradient(1px 1px at 78% 12%,#cfefffcc,transparent 60%),
+ radial-gradient(1.5px 1.5px at 34% 68%,#ffffff88,transparent 60%),radial-gradient(1px 1px at 91% 54%,#fff8,transparent 60%),
+ radial-gradient(1px 1px at 56% 34%,#ffe9b088,transparent 60%),radial-gradient(1px 1px at 5% 82%,#fff7,transparent 60%),
+ radial-gradient(900px 480px at 85% -10%,#12325e55,transparent 65%),radial-gradient(800px 500px at 8% 0%,#3a1c0550,transparent 60%),
+ linear-gradient(180deg,#040814,#02040a 55%,#05070f);background-attachment:fixed}
+body:before{content:"";position:fixed;inset:0;pointer-events:none;opacity:.5;background-image:radial-gradient(1px 1px at 22% 44%,#fff,transparent),radial-gradient(1px 1px at 66% 78%,#bfe9ff,transparent),radial-gradient(1px 1px at 44% 8%,#fff,transparent),radial-gradient(1.5px 1.5px at 88% 88%,#fff,transparent);background-size:340px 340px,460px 460px,280px 280px,520px 520px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 18px 40px;position:relative}
+.topbar{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;padding:12px 2px;border-bottom:1px solid var(--line);font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+.topbar b{color:var(--cyan);font-weight:600}.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--good);box-shadow:0 0 10px var(--good);margin-right:7px;animation:pulse 2s infinite}
+@keyframes pulse{50%{opacity:.35}}
+header{padding:34px 0 8px;display:grid;grid-template-columns:1.5fr .9fr;gap:28px;align-items:end}
+@media(max-width:860px){header{grid-template-columns:1fr}}
+.kicker{font-family:var(--mono);color:var(--amber);letter-spacing:.32em;font-size:11px;text-transform:uppercase}
+h1{margin:10px 0 8px;font-size:clamp(34px,5.4vw,62px);line-height:.98;letter-spacing:-.02em;font-weight:800}
+h1 em{font-style:normal;color:transparent;background:linear-gradient(90deg,var(--amber),#fde68a,var(--cyan));-webkit-background-clip:text;background-clip:text}
+.credit{font-family:var(--mono);font-size:12.5px;color:var(--muted);letter-spacing:.06em}.credit b{color:var(--text)}
+.intro{color:#b7c6da;line-height:1.65;font-size:15.5px;max-width:68ch}.intro b{color:var(--amber)}
+.linkpanel{background:linear-gradient(180deg,#0a1626ee,#060d18ee);border:1px solid var(--line2);border-radius:6px;padding:16px 18px;box-shadow:inset 0 1px 0 #ffffff14,0 18px 50px #0009;position:relative;overflow:hidden}
+.linkpanel:before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(0deg,transparent 0 3px,#67e8f906 3px 4px);pointer-events:none}
+.linkpanel h3{margin:0 0 12px;font-family:var(--mono);font-size:11px;letter-spacing:.26em;color:var(--cyan);text-transform:uppercase}
+.tlm{display:grid;grid-template-columns:1fr auto;gap:7px 16px;font-family:var(--mono);font-size:12.5px}
+.tlm span{color:var(--muted);letter-spacing:.08em;text-transform:uppercase;font-size:10.5px;padding-top:2px}.tlm b{color:var(--text);font-weight:600;text-align:right}.tlm b.amber{color:var(--amber)}.tlm b.cyan{color:var(--cyan)}
+.signal{margin-top:16px}.signal-track{position:relative;height:34px;border-top:1px dashed #2c4d73;margin-top:8px}
+.planet{position:absolute;top:-7px;width:14px;height:14px;border-radius:50%}.earth{left:0;background:radial-gradient(circle at 35% 35%,#bae6fd,#2563eb 65%,#172554);box-shadow:0 0 14px #38bdf888}.mars{right:0;background:radial-gradient(circle at 35% 35%,#fed7aa,#c2410c 65%,#431407);box-shadow:0 0 14px #fb923c88}
+.planet-label{position:absolute;top:12px;font-family:var(--mono);font-size:9.5px;letter-spacing:.2em;color:var(--muted)}.earth-l{left:0}.mars-l{right:0}
+.packet{position:absolute;top:-3px;width:6px;height:6px;border-radius:50%;background:var(--cyan);box-shadow:0 0 12px var(--cyan);animation:fly 7s linear infinite}
+.packet.p2{animation-delay:-3.5s;background:var(--amber);box-shadow:0 0 12px var(--amber);animation-direction:reverse}
+@keyframes fly{from{left:2%}to{left:97%}}
+.controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:22px 0 14px;padding:12px;border:1px solid var(--line);border-radius:6px;background:#060d18cc}
+.controls .label{font-family:var(--mono);font-size:10.5px;letter-spacing:.24em;color:var(--muted);text-transform:uppercase;margin-right:4px}
+button{font-family:var(--mono);letter-spacing:.08em;text-transform:uppercase;font-size:12.5px;font-weight:700;padding:11px 18px;border-radius:4px;cursor:pointer;border:1px solid var(--amber2);background:linear-gradient(180deg,#fcd34d,var(--amber2));color:#1c1002;box-shadow:0 0 0 1px #000,0 6px 22px #f59e0b33}
+button.secondary{background:#0a1626;color:var(--cyan);border-color:var(--line2);box-shadow:none}button:hover{filter:brightness(1.1)}button:active{transform:translateY(1px)}
+label{font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);display:flex;gap:9px;align-items:center;margin-left:auto}
+input[type=range]{accent-color:var(--amber)}#speedVal{color:var(--amber);min-width:30px}
+.legend{display:flex;gap:18px;flex-wrap:wrap;font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);padding:2px 2px 14px}
+.sw{display:inline-block;width:11px;height:11px;margin-right:7px;vertical-align:-1px;border:1px solid #ffffff33}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}@media(max-width:860px){.grid{grid-template-columns:1fr}}
+.card{background:linear-gradient(180deg,#0a1526f2,#050b16f2);border:1px solid var(--line2);border-radius:6px;padding:18px;position:relative;box-shadow:0 22px 60px #000a,inset 0 1px 0 #ffffff12}
+.card:before,.card:after{content:"";position:absolute;width:16px;height:16px;border-color:var(--cyan);border-style:solid;opacity:.75}
+.card:before{top:-1px;left:-1px;border-width:2px 0 0 2px}.card:after{bottom:-1px;right:-1px;border-width:0 2px 2px 0}
+.card.right:before,.card.right:after{border-color:var(--amber)}
+.tag{font-family:var(--mono);font-size:10.5px;letter-spacing:.28em;text-transform:uppercase;display:flex;justify-content:space-between}
+.left .tag{color:var(--good)}.right .tag{color:var(--amber)}
+.card h2{margin:8px 0 6px;font-size:24px;letter-spacing:-.01em}
+.card p{color:var(--muted);line-height:1.6;font-size:14px;min-height:66px;margin:0 0 14px}.card p b{color:var(--text)}
+.viewport{position:relative;border:1px solid #000;outline:1px solid var(--line2);border-radius:3px;overflow:hidden;background:#7c3a1e}
+.viewport:before{content:"CAM · NAV-01";position:absolute;z-index:2;top:9px;left:11px;font-family:var(--mono);font-size:10px;letter-spacing:.22em;color:#fff;text-shadow:0 1px 6px #000}
+.right .viewport:before{content:"DSN DOWNLINK · DELAYED"}
+.viewport:after{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,transparent 0 3px,#00000014 3px 4px)}
+canvas{width:100%;height:auto;display:block}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--line);border:1px solid var(--line);margin-top:14px}
+.stats div{background:#050b16;padding:10px 12px}.stats span{display:block;font-family:var(--mono);font-size:9.5px;letter-spacing:.2em;text-transform:uppercase;color:var(--muted);margin-bottom:4px}
+.stats b{font-family:var(--mono);font-size:14px;color:var(--cyan);font-weight:600}.right .stats b{color:var(--amber)}
+.queue{margin-top:12px;background:#030812;border:1px solid var(--line);border-left:3px solid var(--cyan2);padding:11px 13px;font-family:var(--mono);font-size:12px;color:var(--muted);min-height:92px}
+.right .queue{border-left-color:var(--amber2)}
+.queue .row{display:flex;justify-content:space-between;gap:12px;padding:3px 0;border-bottom:1px dashed #ffffff10}.queue .row:last-child{border:0}
+.queue .sent{color:var(--cyan)}.queue .arrived{color:var(--good)}.queue .waiting{color:var(--amber)}
+.thesis{margin-top:22px;border:1px solid var(--line2);border-radius:6px;padding:24px;background:linear-gradient(90deg,#0a1626,#120d05);display:grid;grid-template-columns:auto 1fr;gap:22px}
+@media(max-width:700px){.thesis{grid-template-columns:1fr}}
+.thesis .big{font-family:var(--mono);color:var(--amber);font-size:42px;line-height:1;font-weight:700}.thesis .big small{display:block;font-size:10px;letter-spacing:.24em;color:var(--muted);margin-top:7px;text-transform:uppercase}
+footer{color:#a9bdd4;line-height:1.7;font-size:14.5px}footer b{color:var(--text)}footer .fine{font-family:var(--mono);font-size:11px;color:var(--muted);letter-spacing:.06em;margin-top:14px}
+</style></head><body><div class="wrap">
+<div class="topbar"><span><span class="dot"></span><b>DSN LINK</b> · GOLDSTONE / MADRID / CANBERRA</span><span>SOL 000 · JEZERO ANALOG</span><span>SIMULATION · NOT FLIGHT DATA</span></div>
+<header><div>
+<div class="kicker">Mission concept · Robotics / ML</div>
+<h1>Autonomy in<br><em>Deep Space</em></h1>
+<div class="credit">SOLVING TELEMETRY LATENCY — BY <b>MANUEL CAMORLINGA</b> · CSUF COMPUTER SCIENCE, MAY 2027</div>
+<p class="intro">Radio travels at light speed. Across interplanetary distance, that is still <b>minutes to hours</b> too slow. A rover that spots a hazard cannot wait for Earth to answer — by the time the command arrives, the moment has passed. This console runs one traverse twice: decided <b>onboard, instantly</b>, and decided <b>on Earth, 40 simulated minutes round-trip</b>.</p>
+</div>
+<aside class="linkpanel"><h3>Earth ⇄ Mars link budget</h3>
+<div class="tlm"><span>Range (simulated)</span><b>~225M km</b><span>One-way light time</span><b class="amber">20.0 min</b><span>Round-trip delay</span><b class="amber">40.0 min</b><span>Signal speed</span><b>299,792 km/s</b><span>Earth authorization</span><b class="cyan">8 cells / segment</b><span>Onboard decision</span><b class="cyan">immediate</b></div>
+<div class="signal"><div class="signal-track"><span class="planet earth"></span><span class="packet"></span><span class="packet p2"></span><span class="planet mars"></span><span class="planet-label earth-l">EARTH · DSN</span><span class="planet-label mars-l">MARS · ROVER</span></div></div>
+</aside></header>
+
+<div class="controls"><span class="label">Traverse control</span>
+<button id="newTerrain">⟳ New terrain</button><button id="startBtn">▶ Start traverse</button><button id="resetBtn" class="secondary">Reset</button>
+<label>Sim rate <input id="speed" type="range" min="1" max="20" step="1" value="5"><span id="speedVal">5× · 10 mission-min/s</span></label></div>
+<div class="legend"><span><span class="sw" style="background:#6e6259"></span>Rock · impassable</span><span><span class="sw" style="background:#d98e4a"></span>Slope · 3× cost</span><span><span class="sw" style="background:#7a3b22"></span>Crater · 6× cost</span><span><span class="sw" style="background:#5fd0ff"></span>A* route</span><span><span class="sw" style="background:#5fe08a"></span>Science target</span></div>
+
+<main class="grid">
+<section class="card left"><div class="tag"><span>Channel A · Onboard autonomy</span><span>AutoNav</span></div>
+<h2>Instant local decisions</h2>
+<p>The rover perceives hazards locally and runs A* pathfinding onboard — the way Perseverance's AutoNav maps terrain into heightfields and evaluates candidate paths without waiting for Earth.</p>
+<div class="viewport"><canvas id="cvLeft" width="520" height="520"></canvas></div>
+<div class="stats"><div><span>Status</span><b id="statusL">ready</b></div><div><span>Cells driven</span><b id="stepsL">0</b></div><div><span>Mission clock</span><b id="clockL">0.0 min</b></div></div>
+<div class="queue" id="logL"><div class="row"><span>Onboard computer</span><span class="arrived">ready</span></div></div></section>
+
+<section class="card right"><div class="tag"><span>Channel B · Earth in the loop</span><span>DSN relay</span></div>
+<h2>20-minute one-way delay</h2>
+<p>Same rover, same terrain, same A* brain. But telemetry needs <b>20 simulated minutes</b> to reach Earth and the command needs 20 more — so Earth authorizes only 8 cells, then the rover stops and asks again. Playback is time-compressed: at the default 5×, 1 real second ≈ 10 simulated mission minutes, so the full Earth-control run finishes in about 30 real seconds. The simulated delays themselves are unchanged — 20 mission-minutes each way.</p>
+<div class="viewport"><canvas id="cvRight" width="520" height="520"></canvas></div>
+<div class="stats"><div><span>Status</span><b id="statusR">ready</b></div><div><span>Cells driven</span><b id="stepsR">0</b></div><div><span>Mission clock</span><b id="clockR">0.0 min</b></div></div>
+<div class="queue" id="queueR"><div class="row"><span>Deep Space Network</span><span class="waiting">idle</span></div></div></section>
+</main>
+
+<section class="thesis"><div class="big">~7×<small>traverse time penalty</small></div>
+<footer><b>The thesis:</b> the bottleneck is not intelligence — it is distance. Both rovers run the identical A* search over the identical cost grid; the only variable is <i>where</i> the decision happens. Move the decision onboard and the waiting disappears. That is why modern missions fly autonomous navigation (AutoNav) and autonomous science targeting (AEGIS): brief phenomena, landing hazards, and battery limits do not wait for a 40-minute round trip.
+<div class="fine">RANDOMIZED TERRAIN · ROCKS IMPASSABLE · SLOPES/CRATERS HIGHER COST · VANILLA JS + CANVAS · NO BUILD STEP</div></footer></section>
+</div>
+<script>
+"use strict";
+const N = 26;                 // grid size
+const CELL = 520 / N;
+const COST = { empty:1, slope:3, crater:6, rock:Infinity };
+const COLORS = { empty:"#16233d", slope:"#c98a4b", crater:"#4a3b63", rock:"#8a5a3b" };
+
+let terrain = [], start = {x:1,y:N-2}, goal = {x:N-2,y:1};
+let path = [];
+let running = false, timer = null;
+// --- visual-only state (does not affect logic/timing) ---
+let deco = [], terrainCanvas = null;
+let visL = {x:start.x, y:start.y, angle:-Math.PI/4};
+let visR = {x:start.x, y:start.y, angle:-Math.PI/4};
+let dustL = [], dustR = [], lastFrame = performance.now();
+
+// Left (autonomy) state
+let roverL = {...start}, idxL = 0, doneL = false;
+// Right (Earth) state: rover waits for command packets
+let roverR = {...start}, idxR = 0, doneR = false;
+let missionMin = 0;           // simulated minutes elapsed
+let queue = [];               // {label, sentAt, arriveAt, kind}
+let earthPhase = "idle";      // idle | waiting-telemetry | waiting-command | driving
+let driveUntil = 0;           // path index Earth has authorized
+
+const $ = id => document.getElementById(id);
+const speed = () => +$("speed").value;
+const speedLabel=()=>{ $("speedVal").textContent = speed() + "× · " + (2*speed()) + " mission-min/s"; };
+$("speed").addEventListener("input", speedLabel); speedLabel();
+
+function genTerrain(){
+  // regenerate until A* finds a path
+  for(let attempt=0; attempt<200; attempt++){
+    terrain = [];
+    for(let y=0;y<N;y++){ terrain.push([]);
+      for(let x=0;x<N;x++){
+        const r = Math.random();
+        terrain[y].push(r<0.14 ? "rock" : r<0.30 ? "slope" : r<0.38 ? "crater" : "empty");
+      }
+    }
+    // clear start/goal neighborhoods
+    for(const p of [start,goal])
+      for(let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++){
+        const x=p.x+dx, y=p.y+dy;
+        if(x>=0&&y>=0&&x<N&&y<N) terrain[y][x]="empty";
+      }
+    path = astar(start, goal);
+    if(path.length){ buildDeco(); prerenderTerrain(); return; }
+  }
+}
+
+function astar(s,g){
+  const key=(x,y)=>y*N+x;
+  const open=new Map(), came=new Map(), gs=new Map();
+  const h=(x,y)=>Math.abs(x-g.x)+Math.abs(y-g.y);
+  gs.set(key(s.x,s.y),0);
+  open.set(key(s.x,s.y),{x:s.x,y:s.y,f:h(s.x,s.y)});
+  const dirs=[[1,0],[-1,0],[0,1],[0,-1]];
+  while(open.size){
+    let cur=null;
+    for(const n of open.values()) if(!cur||n.f<cur.f) cur=n;
+    if(cur.x===g.x&&cur.y===g.y){
+      const out=[{x:cur.x,y:cur.y}]; let k=key(cur.x,cur.y);
+      while(came.has(k)){ const p=came.get(k); out.push({x:p.x,y:p.y}); k=key(p.x,p.y); }
+      return out.reverse();
+    }
+    open.delete(key(cur.x,cur.y));
+    for(const [dx,dy] of dirs){
+      const x=cur.x+dx, y=cur.y+dy;
+      if(x<0||y<0||x>=N||y>=N) continue;
+      const c=COST[terrain[y][x]];
+      if(!isFinite(c)) continue;
+      const ng=gs.get(key(cur.x,cur.y))+c;
+      if(ng < (gs.get(key(x,y)) ?? Infinity)){
+        gs.set(key(x,y),ng);
+        came.set(key(x,y),{x:cur.x,y:cur.y});
+        open.set(key(x,y),{x,y,f:ng+h(x,y)});
+      }
+    }
+  }
+  return [];
+}
+
+
+// ---------- visual rendering (Mars terrain, rover sprite, effects) ----------
+function buildDeco(){
+  deco=[];
+  for(let y=0;y<N;y++){ deco.push([]);
+    for(let x=0;x<N;x++){
+      const rockPts=[];
+      const nPts=7+Math.floor(Math.random()*3);
+      for(let i=0;i<nPts;i++){
+        const a=(i/nPts)*Math.PI*2, r=0.30+Math.random()*0.17;
+        rockPts.push([Math.cos(a)*r, Math.sin(a)*r*0.82]);
+      }
+      const speck=[];
+      for(let i=0;i<5;i++) speck.push([Math.random(),Math.random(),0.6+Math.random()*1.4,Math.random()]);
+      deco[y].push({n:Math.random(), ox:(Math.random()-0.5)*0.3, oy:(Math.random()-0.5)*0.3,
+                    rockPts, speck, craterR:0.34+Math.random()*0.12, rot:Math.random()*Math.PI});
+    }
+  }
+}
+
+function prerenderTerrain(){
+  terrainCanvas=document.createElement("canvas");
+  terrainCanvas.width=520; terrainCanvas.height=520;
+  const ctx=terrainCanvas.getContext("2d");
+  // rust base with large-scale variation
+  const base=ctx.createLinearGradient(0,0,520,520);
+  base.addColorStop(0,"#a85a33"); base.addColorStop(0.5,"#93481f"); base.addColorStop(1,"#7c3a1e");
+  ctx.fillStyle=base; ctx.fillRect(0,0,520,520);
+  for(let y=0;y<N;y++) for(let x=0;x<N;x++){
+    const px=x*CELL, py=y*CELL, d=deco[y][x], t=terrain[y][x];
+    // per-cell noise shading (soft, no grid look)
+    const v=d.n-0.5;
+    ctx.fillStyle=v>0?`rgba(255,190,130,${v*0.20})`:`rgba(40,14,4,${-v*0.22})`;
+    ctx.fillRect(px,py,CELL+1,CELL+1);
+    // regolith speckles / pebbles
+    for(const [sx,sy,sr,sv] of d.speck){
+      ctx.fillStyle=sv>0.5?"rgba(255,205,160,.35)":"rgba(50,20,8,.35)";
+      ctx.beginPath();ctx.arc(px+sx*CELL,py+sy*CELL,sr,0,7);ctx.fill();
+    }
+    const cx=px+CELL/2+d.ox*CELL, cy=py+CELL/2+d.oy*CELL;
+    if(t==="slope"){
+      // raised, lighter ground with contour lines + hatching
+      ctx.save();
+      ctx.beginPath();ctx.ellipse(cx,cy,CELL*0.52,CELL*0.44,d.rot,0,7);ctx.clip();
+      const g=ctx.createRadialGradient(cx-CELL*0.15,cy-CELL*0.15,2,cx,cy,CELL*0.55);
+      g.addColorStop(0,"rgba(255,205,140,.85)");g.addColorStop(1,"rgba(190,105,45,.55)");
+      ctx.fillStyle=g;ctx.fillRect(px-CELL*0.2,py-CELL*0.2,CELL*1.4,CELL*1.4);
+      ctx.strokeStyle="rgba(110,55,20,.55)";ctx.lineWidth=1;
+      for(let i=1;i<=3;i++){ctx.beginPath();
+        ctx.ellipse(cx,cy,CELL*0.16*i,CELL*0.13*i,d.rot,0,7);ctx.stroke();}
+      ctx.strokeStyle="rgba(90,42,14,.4)";
+      for(let i=-2;i<=2;i++){ctx.beginPath();
+        ctx.moveTo(cx+i*5-4,cy+CELL*0.34);ctx.lineTo(cx+i*5+2,cy+CELL*0.18);ctx.stroke();}
+      ctx.restore();
+      // sunlit rim
+      ctx.strokeStyle="rgba(255,220,170,.5)";ctx.lineWidth=1.4;
+      ctx.beginPath();ctx.ellipse(cx,cy,CELL*0.52,CELL*0.44,d.rot,Math.PI*0.9,Math.PI*1.7);ctx.stroke();
+    } else if(t==="crater"){
+      const r=CELL*d.craterR*1.5;
+      // ejecta blanket
+      ctx.fillStyle="rgba(60,26,10,.28)";
+      ctx.beginPath();ctx.ellipse(cx,cy,r*1.35,r*1.15,0,0,7);ctx.fill();
+      // depression: radial gradient, dark bowl
+      const g=ctx.createRadialGradient(cx-r*0.25,cy-r*0.3,r*0.1,cx,cy,r);
+      g.addColorStop(0,"rgba(35,14,5,.95)");g.addColorStop(0.65,"rgba(84,36,16,.9)");
+      g.addColorStop(0.9,"rgba(150,80,40,.85)");g.addColorStop(1,"rgba(200,120,65,.0)");
+      ctx.fillStyle=g;ctx.beginPath();ctx.ellipse(cx,cy,r,r*0.86,0,0,7);ctx.fill();
+      // rim highlight (sun side) + inner shadow
+      ctx.strokeStyle="rgba(255,215,165,.75)";ctx.lineWidth=2;
+      ctx.beginPath();ctx.ellipse(cx,cy,r,r*0.86,0,Math.PI*0.95,Math.PI*1.75);ctx.stroke();
+      ctx.strokeStyle="rgba(30,10,3,.6)";ctx.lineWidth=2.4;
+      ctx.beginPath();ctx.ellipse(cx,cy,r*0.82,r*0.7,0,Math.PI*0.05,Math.PI*0.8);ctx.stroke();
+    } else if(t==="rock"){
+      // drop shadow
+      ctx.fillStyle="rgba(35,12,4,.45)";
+      ctx.beginPath();ctx.ellipse(cx+CELL*0.14,cy+CELL*0.2,CELL*0.42,CELL*0.2,0,0,7);ctx.fill();
+      const pts=d.rockPts.map(([qx,qy])=>[cx+qx*CELL*1.25,cy+qy*CELL*1.25]);
+      const poly=(list,fill)=>{ctx.fillStyle=fill;ctx.beginPath();
+        list.forEach(([qx,qy],i)=>i?ctx.lineTo(qx,qy):ctx.moveTo(qx,qy));
+        ctx.closePath();ctx.fill();};
+      poly(pts,"#6e6259");
+      // shaded facet (lower half) + lit facet (upper)
+      poly(pts.filter((_,i)=>i%2===0).concat([[cx,cy]]),"rgba(40,32,26,.45)");
+      poly([[cx,cy],pts[0],pts[1],pts[2]],"rgba(235,220,200,.35)");
+      ctx.strokeStyle="rgba(30,22,16,.7)";ctx.lineWidth=1.2;
+      ctx.beginPath();pts.forEach(([qx,qy],i)=>i?ctx.lineTo(qx,qy):ctx.moveTo(qx,qy));
+      ctx.closePath();ctx.stroke();
+      ctx.strokeStyle="rgba(255,240,215,.55)";
+      ctx.beginPath();ctx.moveTo(pts[pts.length-1][0],pts[pts.length-1][1]);
+      ctx.lineTo(pts[0][0],pts[0][1]);ctx.lineTo(pts[1][0],pts[1][1]);ctx.stroke();
+    }
+  }
+  // start pad
+  const sx=start.x*CELL+CELL/2, sy=start.y*CELL+CELL/2;
+  ctx.fillStyle="rgba(30,30,36,.9)";
+  ctx.beginPath();ctx.arc(sx,sy,CELL*0.62,0,7);ctx.fill();
+  ctx.strokeStyle="#ffb454";ctx.lineWidth=2;ctx.setLineDash([5,4]);
+  ctx.beginPath();ctx.arc(sx,sy,CELL*0.62,0,7);ctx.stroke();ctx.setLineDash([]);
+  ctx.fillStyle="#ffb454";ctx.font="bold 9px system-ui";ctx.textAlign="center";ctx.textBaseline="middle";
+  ctx.fillText("PAD",sx,sy+CELL*0.78);
+  // vignette
+  const vg=ctx.createRadialGradient(260,260,240,260,260,420);
+  vg.addColorStop(0,"rgba(0,0,0,0)");vg.addColorStop(1,"rgba(20,6,2,.38)");
+  ctx.fillStyle=vg;ctx.fillRect(0,0,520,520);
+}
+
+function drawRover(ctx, px, py, angle, t){
+  const s=CELL*1.05;
+  ctx.save(); ctx.translate(px,py);
+  // shadow
+  ctx.fillStyle="rgba(35,12,4,.45)";
+  ctx.beginPath();ctx.ellipse(s*0.14,s*0.2,s*0.52,s*0.3,angle,0,7);ctx.fill();
+  ctx.rotate(angle);
+  // rocker-bogie arms
+  ctx.strokeStyle="#3c3f46";ctx.lineWidth=s*0.09;ctx.lineCap="round";
+  for(const side of [-1,1]){
+    ctx.beginPath();ctx.moveTo(-s*0.34,side*s*0.34);ctx.lineTo(0,side*s*0.16);
+    ctx.lineTo(s*0.36,side*s*0.34);ctx.stroke();
+  }
+  // six wheels
+  for(const side of [-1,1]) for(const wx of [-0.36,0,0.36]){
+    ctx.fillStyle="#22242a";
+    ctx.beginPath();ctx.ellipse(wx*s,side*s*0.38,s*0.13,s*0.09,0,0,7);ctx.fill();
+    ctx.strokeStyle="#555b66";ctx.lineWidth=1.2;ctx.stroke();
+    ctx.fillStyle="#9aa3b2";ctx.beginPath();ctx.arc(wx*s,side*s*0.38,s*0.035,0,7);ctx.fill();
+  }
+  // body (warm electronics box, gold foil + white deck)
+  const body=ctx.createLinearGradient(-s*0.4,-s*0.3,s*0.4,s*0.3);
+  body.addColorStop(0,"#f4e3c2");body.addColorStop(0.55,"#d9a441");body.addColorStop(1,"#9c6b1e");
+  ctx.fillStyle=body;ctx.strokeStyle="#5e430f";ctx.lineWidth=1.4;
+  ctx.beginPath();ctx.roundRect(-s*0.4,-s*0.29,s*0.8,s*0.58,s*0.1);ctx.fill();ctx.stroke();
+  ctx.fillStyle="rgba(255,255,255,.75)";
+  ctx.beginPath();ctx.roundRect(-s*0.34,-s*0.22,s*0.5,s*0.44,s*0.07);ctx.fill();
+  ctx.fillStyle="#2b4a7a"; // solar / deck panel detail
+  ctx.fillRect(-s*0.3,-s*0.18,s*0.2,s*0.36);
+  ctx.strokeStyle="rgba(255,255,255,.5)";ctx.lineWidth=0.8;
+  for(let i=1;i<4;i++){ctx.beginPath();ctx.moveTo(-s*0.3,-s*0.18+i*s*0.09);
+    ctx.lineTo(-s*0.1,-s*0.18+i*s*0.09);ctx.stroke();}
+  // mast + camera head (front)
+  ctx.strokeStyle="#3c3f46";ctx.lineWidth=s*0.07;
+  ctx.beginPath();ctx.moveTo(s*0.24,0);ctx.lineTo(s*0.42,0);ctx.stroke();
+  ctx.fillStyle="#e8ecf2";ctx.strokeStyle="#3c3f46";ctx.lineWidth=1.2;
+  ctx.beginPath();ctx.roundRect(s*0.38,-s*0.17,s*0.2,s*0.34,s*0.05);ctx.fill();ctx.stroke();
+  ctx.fillStyle="#10141c";
+  for(const ey of [-0.085,0.085]){ctx.beginPath();ctx.arc(s*0.55,ey*s,s*0.05,0,7);ctx.fill();
+    ctx.fillStyle="#5fd0ff";ctx.beginPath();ctx.arc(s*0.565,ey*s-s*0.015,s*0.018,0,7);ctx.fill();
+    ctx.fillStyle="#10141c";}
+  // high-gain antenna dish (rear)
+  ctx.strokeStyle="#3c3f46";ctx.lineWidth=s*0.05;
+  ctx.beginPath();ctx.moveTo(-s*0.3,s*0.18);ctx.lineTo(-s*0.46,s*0.3);ctx.stroke();
+  ctx.fillStyle="#dfe6ef";ctx.beginPath();
+  ctx.ellipse(-s*0.5,s*0.33,s*0.15,s*0.09,-0.7,0,7);ctx.fill();ctx.stroke();
+  // blinking beacon
+  if(Math.sin(t/280)>0.2){ctx.fillStyle="#ff5252";
+    ctx.beginPath();ctx.arc(0,0,s*0.045,0,7);ctx.fill();
+    ctx.fillStyle="rgba(255,82,82,.3)";ctx.beginPath();ctx.arc(0,0,s*0.11,0,7);ctx.fill();}
+  ctx.restore();
+}
+
+function updateVis(vis, rover, dust, dt){
+  const dx=rover.x-vis.x, dy=rover.y-vis.y, dist=Math.hypot(dx,dy);
+  if(dist>0.005){
+    const targetAngle=Math.atan2(dy,dx);
+    let da=targetAngle-vis.angle;
+    while(da>Math.PI)da-=2*Math.PI; while(da<-Math.PI)da+=2*Math.PI;
+    vis.angle+=da*Math.min(1,dt*7);
+    const k=Math.min(1,dt*5.2); // smooth interpolation between cells
+    vis.x+=dx*k; vis.y+=dy*k;
+    if(Math.random()<0.55 && dust.length<90)
+      dust.push({x:vis.x-Math.cos(vis.angle)*0.35+(Math.random()-0.5)*0.25,
+                 y:vis.y-Math.sin(vis.angle)*0.35+(Math.random()-0.5)*0.25,
+                 vx:(Math.random()-0.5)*0.25, vy:(Math.random()-0.5)*0.25,
+                 life:1, r:0.08+Math.random()*0.12});
+  }
+  for(const p of dust){p.x+=p.vx*dt;p.y+=p.vy*dt;p.life-=dt*0.85;p.r+=dt*0.22;}
+  for(let i=dust.length-1;i>=0;i--) if(dust[i].life<=0) dust.splice(i,1);
+}
+
+function draw(cv, rover, traveled, showPath, vis, dust){
+  const ctx=cv.getContext("2d"), t=performance.now();
+  ctx.clearRect(0,0,520,520);
+  if(terrainCanvas) ctx.drawImage(terrainCanvas,0,0);
+  const C=p=>[p.x*CELL+CELL/2,p.y*CELL+CELL/2];
+  if(showPath && path.length){
+    ctx.save();
+    ctx.strokeStyle="rgba(95,208,255,.95)";ctx.lineWidth=3.4;ctx.lineCap="round";
+    ctx.setLineDash([0.1,8]);ctx.shadowColor="#5fd0ff";ctx.shadowBlur=7;
+    ctx.beginPath();
+    path.forEach((p,i)=>{const [px,py]=C(p);i?ctx.lineTo(px,py):ctx.moveTo(px,py);});
+    ctx.stroke();ctx.restore();
+  }
+  // tread tracks along traveled route
+  ctx.fillStyle="rgba(45,18,6,.55)";
+  for(let i=1;i<traveled;i++){
+    const [ax,ay]=C(path[i-1]),[bx,by]=C(path[i]);
+    const ang=Math.atan2(by-ay,bx-ax), nx=-Math.sin(ang)*4, ny=Math.cos(ang)*4;
+    for(const sgn of [-1,1]){ctx.beginPath();
+      ctx.ellipse((ax+bx)/2+nx*sgn,(ay+by)/2+ny*sgn,3.4,2,ang,0,7);ctx.fill();}
+  }
+  // goal flag / beacon
+  const [gx,gy]=C(goal), pulse=0.5+0.5*Math.sin(t/320);
+  ctx.strokeStyle=`rgba(95,224,138,${0.35+0.4*pulse})`;ctx.lineWidth=2.4;
+  ctx.beginPath();ctx.arc(gx,gy,CELL*(0.5+0.22*pulse),0,7);ctx.stroke();
+  ctx.fillStyle="rgba(20,60,30,.55)";ctx.beginPath();ctx.arc(gx,gy,CELL*0.42,0,7);ctx.fill();
+  ctx.strokeStyle="#e8ecf2";ctx.lineWidth=2.6;ctx.lineCap="round";
+  ctx.beginPath();ctx.moveTo(gx,gy+CELL*0.34);ctx.lineTo(gx,gy-CELL*0.72);ctx.stroke();
+  const wave=Math.sin(t/190)*3;
+  ctx.fillStyle="#5fe08a";ctx.beginPath();
+  ctx.moveTo(gx,gy-CELL*0.72);
+  ctx.quadraticCurveTo(gx+CELL*0.42,gy-CELL*0.72+wave,gx+CELL*0.78,gy-CELL*0.55+wave);
+  ctx.quadraticCurveTo(gx+CELL*0.4,gy-CELL*0.42+wave,gx,gy-CELL*0.34);
+  ctx.closePath();ctx.fill();
+  ctx.fillStyle="#06280f";ctx.font="bold 10px system-ui";ctx.textAlign="center";ctx.textBaseline="middle";
+  ctx.fillText("★",gx+CELL*0.3,gy-CELL*0.53+wave*0.6);
+  // dust trail
+  for(const p of dust){
+    ctx.fillStyle=`rgba(232,180,130,${0.32*p.life})`;
+    ctx.beginPath();ctx.arc(p.x*CELL+CELL/2,p.y*CELL+CELL/2,p.r*CELL,0,7);ctx.fill();
+  }
+  drawRover(ctx, vis.x*CELL+CELL/2, vis.y*CELL+CELL/2, vis.angle, t);
+}
+
+// continuous animation loop for smooth movement/effects (logic ticks unchanged)
+function frame(now){
+  const dt=Math.min(0.05,(now-lastFrame)/1000); lastFrame=now;
+  updateVis(visL,roverL,dustL,dt);
+  updateVis(visR,roverR,dustR,dt);
+  draw($("cvLeft"),roverL,idxL,true,visL,dustL);
+  draw($("cvRight"),roverR,idxR,earthPhase==="driving"||doneR,visR,dustR);
+  requestAnimationFrame(frame);
+}
+
+function logLeft(msg, cls){
+  const el=$("logL");
+  const row=document.createElement("div"); row.className="row";
+  row.innerHTML=`<span>${msg}</span><span class="${cls||'arrived'}">t+${missionMin.toFixed(1)} min</span>`;
+  el.prepend(row);
+  while(el.children.length>4) el.lastChild.remove();
+}
+
+function renderQueue(){
+  const el=$("queueR");
+  if(!queue.length){
+    el.innerHTML=`<div class="row"><span>Deep Space Network</span><span class="waiting">${earthPhase==="driving"?"executing command":"idle"}</span></div>`;
+    return;
+  }
+  el.innerHTML = queue.map(q=>{
+    const left=Math.max(0,q.arriveAt-missionMin);
+    return `<div class="row"><span class="${q.kind}">${q.label}</span><span class="waiting">arrives in ${left.toFixed(1)} min</span></div>`;
+  }).join("");
+}
+
+function render(){
+  draw($("cvLeft"), roverL, idxL, true, visL, dustL);
+  draw($("cvRight"), roverR, idxR, earthPhase==="driving"||doneR, visR, dustR);
+  $("stepsL").textContent=idxL; $("stepsR").textContent=idxR;
+  $("clockL").textContent=missionMin.toFixed(1)+" min";
+  $("clockR").textContent=missionMin.toFixed(1)+" min";
+  $("statusL").textContent = doneL ? "arrived ✓" : running ? "driving (autonomous)" : "ready";
+  $("statusR").textContent = doneR ? "arrived ✓" :
+    earthPhase==="waiting-telemetry" ? "waiting — telemetry to Earth" :
+    earthPhase==="waiting-command" ? "waiting — command from Earth" :
+    earthPhase==="driving" ? "driving (Earth command)" : running ? "starting" : "ready";
+  renderQueue();
+}
+
+function reset(keepTerrain){
+  stop();
+  if(!keepTerrain) genTerrain();
+  roverL={...start}; roverR={...start};
+  visL={x:start.x,y:start.y,angle:-Math.PI/4};
+  visR={x:start.x,y:start.y,angle:-Math.PI/4};
+  dustL=[]; dustR=[];
+  idxL=0; idxR=0; doneL=false; doneR=false;
+  missionMin=0; queue=[]; earthPhase="idle"; driveUntil=0;
+  $("logL").innerHTML=`<div class="row"><span>Onboard computer</span><span class="arrived">ready</span></div>`;
+  render();
+}
+
+function stop(){ running=false; if(timer){clearInterval(timer);timer=null;} $("startBtn").textContent="▶ Start traverse"; }
+
+function tick(){
+  // 1 tick = 100ms real. Simulated minutes per tick scale with speed:
+  // at 1x, 1 real second = 2 mission minutes -> 0.2 min/tick.
+  const dt = 0.2 * speed();
+  missionMin += dt;
+
+  // --- Left: autonomy drives one cell per ~0.6 mission-min (cost-scaled) ---
+  if(!doneL){
+    if(idxL===0) logLeft("A* path computed onboard ("+path.length+" cells)");
+    const next=path[idxL+1];
+    if(next){
+      roverL={...next}; idxL++;
+      if(idxL===path.length-1){ doneL=true; logLeft("Goal reached — no Earth input needed"); }
+    } else doneL=true;
+  }
+
+  // --- Right: Earth loop ---
+  // Deliver packets whose arrival time has passed
+  for(const q of [...queue]){
+    if(missionMin>=q.arriveAt){
+      queue=queue.filter(x=>x!==q);
+      if(q.kind==="sent"){ // telemetry reached Earth -> Earth computes & sends command
+        earthPhase="waiting-command";
+        queue.push({label:"⬇ Command: drive segment (Earth → rover)",
+                    sentAt:missionMin, arriveAt:missionMin+20, kind:"cmd"});
+      } else if(q.kind==="cmd"){
+        earthPhase="driving";
+        driveUntil=Math.min(path.length-1, idxR+8); // Earth authorizes 8 cells at a time
+      }
+    }
+  }
+  if(earthPhase==="idle" && !doneR){
+    earthPhase="waiting-telemetry";
+    queue.push({label:"⬆ Telemetry + images (rover → Earth)",
+                sentAt:missionMin, arriveAt:missionMin+20, kind:"sent"});
+  } else if(earthPhase==="driving" && !doneR){
+    if(idxR<driveUntil){
+      idxR++; roverR={...path[idxR]};
+      if(idxR===path.length-1){ doneR=true; earthPhase="idle"; }
+    } else {
+      // segment complete: rover must stop and ask Earth again
+      earthPhase="waiting-telemetry";
+      queue.push({label:"⬆ Segment done — new telemetry (rover → Earth)",
+                  sentAt:missionMin, arriveAt:missionMin+20, kind:"sent"});
+    }
+  }
+
+  render();
+  if(doneL && doneR) stop();
+}
+
+$("newTerrain").addEventListener("click",()=>reset(false));
+$("resetBtn").addEventListener("click",()=>reset(true));
+$("startBtn").addEventListener("click",()=>{
+  if(running){ stop(); render(); return; }
+  if(doneL&&doneR) reset(true);
+  running=true; $("startBtn").textContent="⏸ Pause";
+  timer=setInterval(tick,100);
+});
+
+reset(false);
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
